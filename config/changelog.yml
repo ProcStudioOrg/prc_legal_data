@@ -7,7 +7,7 @@
 - version: "1.15"
   date: "07/12/2026"
   note: "Registro compartilhado das consultas ao CNA entre os celulares: POST /cna_lookups/lease reserva um lote de números por UF (devolve concedidos, já feitos e os que estão com outro celular; reserva vence sozinha), POST /cna_lookups/report grava resultados em lote (found/not_found/failed; encontrado nunca é rebaixado), GET /cna_lookups/summary conta por UF, status e celular"
-  pr:
+  pr: "https://github.com/ProcStudioOrg/prc_legal_data/pull/20"
 
 - version: "1.14"
   date: "17/11/2026"
