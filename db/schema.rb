@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_10_23_000000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_07_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "unaccent"
@@ -40,6 +40,20 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_23_000000) do
     t.datetime "updated_at", null: false
     t.integer "user_id"
     t.index ["requested_oab"], name: "index_api_logs_on_requested_oab"
+  end
+
+  create_table "cna_lookups", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.string "front"
+    t.datetime "lease_expires_at"
+    t.bigint "number", null: false
+    t.datetime "scraped_at"
+    t.string "state", limit: 2, null: false
+    t.string "status", null: false
+    t.datetime "updated_at", null: false
+    t.string "worker", null: false
+    t.index ["state", "number"], name: "index_cna_lookups_on_state_and_number", unique: true
+    t.index ["state", "status"], name: "index_cna_lookups_on_state_and_status"
   end
 
   create_table "djen_comunicacoes", force: :cascade do |t|
