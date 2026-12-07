@@ -22,6 +22,11 @@ Rails.application.routes.draw do
       get 'lawyer/:oab/debug', to: 'lawyers#_debug'
       get 'lawyer/state/:state/last', to: 'lawyers#last_oab_by_state'
 
+      # Registro compartilhado das consultas ao CNA (reserva e resultado em lote)
+      post 'cna_lookups/lease', to: 'cna_lookups#lease'
+      post 'cna_lookups/report', to: 'cna_lookups#report'
+      get 'cna_lookups/summary', to: 'cna_lookups#summary'
+
       # Rotas de sociedades
       post 'society/create', to: 'societies#create_society'
       get 'society/:inscricao', to: 'societies#show'
