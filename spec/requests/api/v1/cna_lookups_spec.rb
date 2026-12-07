@@ -66,6 +66,13 @@ RSpec.describe 'CNA lookups (registro compartilhado entre celulares)', type: :re
       expect(response).to have_http_status(:bad_request)
       lease(worker: 'x', numbers: (1..1001).to_a)
       expect(response).to have_http_status(:bad_request)
+      lease(worker: 'x', numbers: [ 10**20 ])
+      expect(response).to have_http_status(:bad_request)
+      lease(worker: 'x', numbers: [ 1 ], hours: 'abc')
+      expect(response).to have_http_status(:bad_request)
+      lease(worker: 'x', numbers: [ 1 ], hours: { a: 1 })
+      expect(response).to have_http_status(:bad_request)
+      expect(CnaLookup.count).to eq(0)
 
       post '/api/v1/cna_lookups/lease', params: { worker: 'x', state: 'PR', numbers: [ 1 ] },
                                         headers: { 'X-API-KEY' => read_key.key }, as: :json
@@ -93,7 +100,7 @@ RSpec.describe 'CNA lookups (registro compartilhado entre celulares)', type: :re
       body = report(worker: 'debian-moto', results: [ { state: 'SP', number: 60, status: 'not_found' },
                                                      { state: 'SP', number: 60, status: 'failed' } ])
       expect(body['recorded']).to eq(0)
-      expect(body['ignored'].first).to include('number' => 60, 'reason' => 'já coletado')
+      expect(body['ignored'].map { |i| [ i['number'], i['reason'] ] }).to contain_exactly([ 60, 'já coletado' ], [ 60, 'repetido no lote' ])
       expect(CnaLookup.find_by(state: 'SP', number: 60)).to have_attributes(status: 'found', worker: 'debian2-pixel', front: 'newest')
     end
 
@@ -102,6 +109,30 @@ RSpec.describe 'CNA lookups (registro compartilhado entre celulares)', type: :re
       expect(response).to have_http_status(:bad_request)
       report(worker: 'x', results: [])
       expect(response).to have_http_status(:bad_request)
+      report(worker: 'x', results: [ { state: 'PR', number: 10**20, status: 'found' } ])
+      expect(response).to have_http_status(:bad_request)
+      report(worker: 'x', results: [ { state: 'PR', number: 1, status: 'found', scraped_at: 'abc' } ])
+      expect(response).to have_http_status(:bad_request)
+      expect(CnaLookup.count).to eq(0)
+    end
+
+    it 'número repetido no lote fica com o resultado mais forte' do
+      body = report(worker: 'debian-moto', results: [ { state: 'PR', number: 300, status: 'not_found' },
+                                                     { state: 'PR', number: 300, status: 'found' },
+                                                     { state: 'PR', number: 300, status: 'failed' } ])
+      expect(body['recorded']).to eq(1)
+      expect(body['ignored'].map { |i| [ i['number'], i['reason'] ] }).to eq([ [ 300, 'repetido no lote' ] ] * 2)
+      expect(CnaLookup.find_by(state: 'PR', number: 300).status).to eq('found')
+    end
+
+    it 'failed de outro celular não derruba reserva vigente' do
+      lease(worker: 'w1', numbers: [ 200 ])
+      body = report(worker: 'w2', results: [ { state: 'PR', number: 200, status: 'failed' } ])
+      expect(body['ignored'].first).to include('number' => 200, 'reason' => 'reservado por outro celular')
+      expect(lease(worker: 'w3', numbers: [ 200 ])['held'].map { |h| h['worker'] }).to eq([ 'w1' ])
+
+      report(worker: 'w1', results: [ { state: 'PR', number: 200, status: 'failed' } ])
+      expect(lease(worker: 'w3', numbers: [ 200 ])['granted']).to eq([ 200 ])
     end
   end
 

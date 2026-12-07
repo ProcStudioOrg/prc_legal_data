@@ -18,6 +18,10 @@ class CnaLookup < ApplicationRecord
   RESULT_STATUSES = %w[found not_found failed].freeze
   MAX_NUMBERS = 1000
   MAX_RESULTS = 2000
+  # Mesmo teto de dígitos de Lawyer.oab_numeric_sql (cabe no bigint).
+  MAX_NUMBER = 9_999_999_999
+  # Ao deduplicar um lote, o resultado mais forte vence.
+  RESULT_RANK = { "found" => 0, "not_found" => 1, "failed" => 2 }.freeze
   DEFAULT_LEASE_HOURS = 14
   MAX_LEASE_HOURS = 72
 
@@ -68,7 +72,9 @@ class CnaLookup < ApplicationRecord
   end
 
   # Grava resultados. `found` nunca é rebaixado para `not_found`; `failed` só
-  # libera um número que não está feito.
+  # libera um número que não está feito nem reservado por outro worker. Número
+  # repetido no mesmo lote: fica o resultado mais forte (found > not_found >
+  # failed) e os outros vão para `ignored`.
   def self.report!(worker:, results:, front: nil)
     now = Time.current
     recorded = 0
@@ -79,7 +85,9 @@ class CnaLookup < ApplicationRecord
         lock_state!(state)
         rows = where(state: state, number: items.map { |r| r[:number] }).index_by(&:number)
         attrs = []
-        items.uniq { |r| r[:number] }.each do |r|
+        items.group_by { |r| r[:number] }.each_value do |dups|
+          r, *rest = dups.sort_by.with_index { |d, i| [ RESULT_RANK.fetch(d[:status]), i ] }
+          rest.each { |d| ignored << { state: state, number: d[:number], reason: "repetido no lote" } }
           row = rows[r[:number]]
           if row&.status == "found" && r[:status] != "found"
             ignored << { state: state, number: r[:number], reason: "já coletado" }
@@ -87,6 +95,10 @@ class CnaLookup < ApplicationRecord
           end
           if r[:status] == "failed" && row && DONE.include?(row.status)
             ignored << { state: state, number: r[:number], reason: "já concluído" }
+            next
+          end
+          if r[:status] == "failed" && row&.status == "leased" && row.worker != worker && row.lease_expires_at&.>(now)
+            ignored << { state: state, number: r[:number], reason: "reservado por outro celular" }
             next
           end
           attrs << { state: state, number: r[:number], status: r[:status], worker: worker,

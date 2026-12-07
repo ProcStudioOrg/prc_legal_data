@@ -16,8 +16,7 @@ module Api
         worker = worker_param or return
         state = state_param(params[:state]) or return
         numbers = numbers_param(params[:numbers]) or return
-        hours = params.fetch(:hours, CnaLookup::DEFAULT_LEASE_HOURS).to_f
-        hours = hours.clamp(0.25, CnaLookup::MAX_LEASE_HOURS)
+        hours = hours_param or return
 
         render json: CnaLookup.lease!(state: state, numbers: numbers, worker: worker,
                                       front: front_param, hours: hours)
@@ -38,11 +37,15 @@ module Api
           state = item[:state].to_s.upcase
           number = Integer(item[:number].to_s, exception: false)
           status = item[:status].to_s
-          unless VALID_STATES.include?(state) && number&.positive? && CnaLookup::RESULT_STATUSES.include?(status)
-            return bad_request("results[#{i}] inválido: precisa de state válido, number > 0 e status #{CnaLookup::RESULT_STATUSES.join('/')}")
+          unless VALID_STATES.include?(state) && valid_number?(number) && CnaLookup::RESULT_STATUSES.include?(status)
+            return bad_request("results[#{i}] inválido: precisa de state válido, number de 1 a #{CnaLookup::MAX_NUMBER} e status #{CnaLookup::RESULT_STATUSES.join('/')}")
           end
 
-          scraped_at = item[:scraped_at].present? ? Time.zone.parse(item[:scraped_at].to_s) : nil
+          scraped_at = nil
+          if item[:scraped_at].present?
+            scraped_at = Time.zone.parse(item[:scraped_at].to_s)
+            raise ArgumentError if scraped_at.nil?
+          end
           results << { state: state, number: number, status: status, scraped_at: scraped_at,
                        front: item[:front].presence&.to_s&.first(32) }
         rescue ArgumentError
@@ -82,11 +85,28 @@ module Api
 
       def numbers_param(value)
         list = Array(value).map { |n| Integer(n.to_s, exception: false) }
-        if list.empty? || list.size > CnaLookup::MAX_NUMBERS || list.any? { |n| n.nil? || n <= 0 }
-          bad_request("numbers deve ter de 1 a #{CnaLookup::MAX_NUMBERS} inteiros positivos")
+        if list.empty? || list.size > CnaLookup::MAX_NUMBERS || list.any? { |n| !valid_number?(n) }
+          bad_request("numbers deve ter de 1 a #{CnaLookup::MAX_NUMBERS} inteiros entre 1 e #{CnaLookup::MAX_NUMBER}")
           return nil
         end
         list
+      end
+
+      def valid_number?(number)
+        number.is_a?(Integer) && number.between?(1, CnaLookup::MAX_NUMBER)
+      end
+
+      # Horas da reserva: número positivo, limitado a 15 min..MAX_LEASE_HOURS.
+      def hours_param
+        return CnaLookup::DEFAULT_LEASE_HOURS unless params.key?(:hours)
+
+        raw = params[:hours]
+        hours = raw.is_a?(Numeric) || raw.is_a?(String) ? Float(raw.to_s, exception: false) : nil
+        if hours.nil? || !hours.finite? || hours <= 0
+          bad_request("hours deve ser um número positivo (até #{CnaLookup::MAX_LEASE_HOURS})")
+          return nil
+        end
+        hours.clamp(0.25, CnaLookup::MAX_LEASE_HOURS)
       end
 
       def bad_request(message)

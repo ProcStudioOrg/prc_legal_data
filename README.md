@@ -157,6 +157,20 @@ GET  /api/v1/lawyers/crm       # CRM ingester listing, cursor-paginated
 | `has_instagram`  | `true` returns only lawyers with an Instagram handle.    |
 | `has_website`    | `true` returns only lawyers with a website.              |
 
+### CNA Lookups (shared ledger between the scraping phones)
+
+One row per inscription (UF + number) saying who looked it up in the CNA, so the `prc_oab` phones never repeat work. Designed for few requests: one lease per phone per day, one batched report.
+
+```
+POST /api/v1/cna_lookups/lease    # admin — { worker, state, numbers: [..] (1–1000), front?, hours? (default 14, max 72) }
+POST /api/v1/cna_lookups/report   # admin — { worker, front?, results: [{ state, number, status, scraped_at?, front? }] } (1–2000)
+GET  /api/v1/cna_lookups/summary  # read  — ?state=PR (optional); counts by UF, status and worker
+```
+
+- `lease` answers `{ state, granted: [..], done: { found: [..], not_found: [..] }, held: [{ number, worker, lease_expires_at }], lease_expires_at }`. A lawyer with `cna_scraped_at` counts as `found`. The same worker renews its own lease; an expired lease is free again.
+- `report` answers `{ recorded, ignored: [{ state, number, reason }] }`. `status` is `found`, `not_found` or `failed`. `found` is never downgraded; `failed` frees the number unless it is done or under another worker's active lease. A number repeated in one batch keeps the strongest result (found > not_found > failed). Results from a worker without the lease are accepted on purpose (initial load). `scraped_at` is ISO 8601; without an offset it is read as UTC.
+- `number` is the numeric part of the inscription (1–9999999999).
+
 ### DJEN Monitoring Endpoints
 
 Watches the Diário de Justiça Eletrônico Nacional for a lawyer's publications. ProcStudio onboards a lawyer here; a daily sweep pulls new *comunicações* and pushes them back to ProcStudio.
