@@ -100,7 +100,7 @@ POST /api/v1/lawyer/:oab/crm          # Update CRM data (admin only)
 }
 ```
 
-- Fetching any OAB in a cluster — principal or any supplementary — returns the same payload.
+- Fetching any OAB in a cluster — principal or any supplementary — returns the same `principal` and `supplementaries`. `requested_registration` identifies the exact requested inscription and its own status, supplemental flag, principal link, CNA scrape timestamp, `tipo_inscricao` and `inscription_date` (when imported). The same CNA/link fields are also included in the principal and supplementary objects; a missing `cna_scraped_at` does not confirm a CNA scrape.
 - Clusters are produced offline by a face-match batch run (`rake lawyers:link_face_matches`). Newly scraped supplementaries remain unlinked until the batch is re-run, and are returned as their own `principal` with an empty `supplementaries` array.
 
 #### Batch (scraper ingestion)
@@ -115,7 +115,8 @@ Cursor-paginated list of lawyers filtered by state. Intended for the scraper pip
 |------------|-----------------------------------------------------------------------------|
 | `state`    | **Required.** 2-letter UF (one of the 27 Brazilian states).                 |
 | `limit`    | 1–100, default 50.                                                          |
-| `from_oab` | Numeric cursor. Returns lawyers with `oab_number < from_oab` (sorted desc). |
+| `from_oab` | Legacy exclusive numeric threshold; also accepts a complete inscription such as `80757-A` or `38280/A`. |
+| `cursor`   | Opaque `meta.next_cursor` from the previous response. Use without `from_oab`. |
 | `scraped`  | `false` filters out lawyers already CRM-scraped.                            |
 
 Response:
@@ -123,9 +124,13 @@ Response:
 ```json
 {
   "lawyers": [ ... ],
-  "meta": { "returned": 100, "state": "PR", "from_oab": null, "next_from_oab": "519174" }
+  "meta": { "returned": 100, "state": "PR", "from_oab": null, "next_from_oab": "519174", "next_cursor": "<opaque-token>" }
 }
 ```
+
+Pass `meta.next_cursor` as `cursor` until it is null, keeping `state`, `cna_pending` and `scraped` filters unchanged. The cursor orders by numeric prefix, complete inscription (byte order), then record ID, all descending; it does not skip distinct registrations with the same numeric prefix. `next_from_oab` remains available for legacy consumers. Registration IDs and numbers retain their suffix and punctuation; only the ordering/range key extracts the numeric prefix. Malformed registrations without a supported numeric prefix are excluded from the batch list.
+
+`GET /api/v1/lawyers/classifier-candidates` uses the same numeric prefix for its inclusive `min_oab`/`max_oab` range. Its existing `classifier-candidates-v1` contract, number/ID cursor and person deduplication remain unchanged. `matched_oab_number` is numeric; `matched_oab_id`, `oab_id` and `registrations` retain complete identities (for example `MT_38280/A`). Unlinked supplemental registrations (`suplementary=true`, no principal) are withheld until their identity is resolved. URL-encode IDs when using them in a URL path.
 
 #### CRM
 
@@ -151,6 +156,20 @@ GET  /api/v1/lawyers/crm       # CRM ingester listing, cursor-paginated
 | `min_lead_score` | Numeric floor on `crm_data.scraper.lead_score`.          |
 | `has_instagram`  | `true` returns only lawyers with an Instagram handle.    |
 | `has_website`    | `true` returns only lawyers with a website.              |
+
+### CNA Lookups (shared ledger between the scraping phones)
+
+One row per inscription (UF + number) saying who looked it up in the CNA, so the `prc_oab` phones never repeat work. Designed for few requests: one lease per phone per day, one batched report.
+
+```
+POST /api/v1/cna_lookups/lease    # admin — { worker, state, numbers: [..] (1–1000), front?, hours? (default 14, max 72) }
+POST /api/v1/cna_lookups/report   # admin — { worker, front?, results: [{ state, number, status, scraped_at?, front? }] } (1–2000)
+GET  /api/v1/cna_lookups/summary  # read  — ?state=PR (optional); counts by UF, status and worker
+```
+
+- `lease` answers `{ state, granted: [..], done: { found: [..], not_found: [..] }, held: [{ number, worker, lease_expires_at }], lease_expires_at }`. A lawyer with `cna_scraped_at` counts as `found`. The same worker renews its own lease; an expired lease is free again.
+- `report` answers `{ recorded, ignored: [{ state, number, reason }] }`. `status` is `found`, `not_found` or `failed`. `found` is never downgraded; `failed` frees the number unless it is done or under another worker's active lease. A number repeated in one batch keeps the strongest result (found > not_found > failed). Results from a worker without the lease are accepted on purpose (initial load). `scraped_at` is ISO 8601; without an offset it is read as UTC.
+- `number` is the numeric part of the inscription (1–9999999999).
 
 ### DJEN Monitoring Endpoints
 
