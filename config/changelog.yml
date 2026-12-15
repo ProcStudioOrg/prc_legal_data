@@ -4,10 +4,20 @@
 # Campos: version (obrigatório), date (dd/mm/yyyy), note (pt-BR, uma linha), pr (URL ou vazio).
 # Exposto em GET /api/v1/version.
 
-- version: "1.14"
-  date: "12/11/2026"
+- version: "1.16"
+  date: "15/12/2026"
   note: "Teto preciso por UF (última inscrição confirmada no CNA, config/oab_ceilings.yml) com folga de 500 para inscrição emitida depois da conferência: GET /lawyer/state/:state/last traz ceiling, ceiling_checked_at e ceiling_limit (teto + folga, o maior número aceito); POST /djen/monitorings recusa (404) OAB fora da base acima do ceiling_limit; descoberta DJEN/Receita usa a mesma regra no lugar do percentil 99"
   pr: "https://github.com/ProcStudioOrg/prc_legal_data/pull/17"
+
+- version: "1.15"
+  date: "07/12/2026"
+  note: "Registro compartilhado das consultas ao CNA entre os celulares: POST /cna_lookups/lease reserva um lote de números por UF (devolve concedidos, já feitos e os que estão com outro celular; reserva vence sozinha), POST /cna_lookups/report grava resultados em lote (found/not_found/failed; encontrado nunca é rebaixado; failed não derruba reserva de outro celular; número repetido no lote fica com o resultado mais forte), GET /cna_lookups/summary conta por UF, status e celular"
+  pr: "https://github.com/ProcStudioOrg/prc_legal_data/pull/20"
+
+- version: "1.14"
+  date: "17/11/2026"
+  note: "Inscrições com sufixos preservadas na listagem, última OAB e Classificador; GET /lawyers aceita cursor e retorna meta.next_cursor para paginação estável de inscrições com a mesma base numérica, mantendo from_oab numérico e aceitando sufixos; importação CNA corrige o indicador suplementar também em registros existentes; Classificador exclui suplementares sem principal; consulta individual expõe requested_registration, cna_scraped_at, principal_lawyer_id, tipo_inscricao e inscription_date"
+  pr:
 
 - version: "1.13"
   date: "23/10/2026"
